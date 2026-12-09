@@ -1,65 +1,41 @@
-pipeline {
+pipeline{
     agent any
-
-    triggers {
-        githubPush()
-    }
-
-    tools {
+    tools{
         nodejs 'mynode'
     }
-
-    environment {
+    environment{
         DOCKERHUB = credentials('dockerhub-credentials')
-        IMAGE_NAME = "${DOCKERHUB_USR}/bicycle-backend"
-        KUBECONFIG = '/var/lib/jenkins/.kube/config'
-        JENKINS_NODE_COOKIE = 'dontKillMe'
     }
-
-    stages {
-        stage('Git Checkout') {
-            steps {
-                git url: 'https://github.com/palakpreet-cloud/bicycle-backend.git',
-                    branch: 'main',
-                    credentialsId: 'github-credentials'
+    stages{
+        stage('git'){
+            steps{
+                git url: 'https://github.com/palakpreet-cloud/bicycle-frontend.git', branch: 'main',  credentialsId: 'github-credentials'
             }
         }
-
-        stage('Docker Build') {
-            steps {
-                sh """
-                docker build -t ${IMAGE_NAME}:${BUILD_NUMBER} -t ${IMAGE_NAME}:latest .
-                """
+        stage('build'){
+            steps{
+                sh 'docker build -t bicycle-frontend .'
             }
         }
-
-        stage('Docker Push') {
-            steps {
-                sh """
-                echo \$DOCKERHUB_PSW | docker login -u \$DOCKERHUB_USR --password-stdin
-                docker push ${IMAGE_NAME}:${BUILD_NUMBER}
-                docker push ${IMAGE_NAME}:latest
-                """
-            }
-        }
-
-        stage('Deploy to Kubernetes (Kind)') {
-            steps {
-                sh """
-                kubectl apply -f backend-deployment.yaml
-                kubectl apply -f backend-service.yaml
-                kubectl rollout restart -f backend-deployment.yaml
-                kubectl rollout status -f backend-deployment.yaml --timeout=120s
-                """
-            }
-        }
-
-        stage('PM2') {
-            steps {
+        stage('handling'){
+            steps{
                 sh '''
-                sudo -u ubuntu pm2 delete bicycle-backend || true
-                sudo -u ubuntu pm2 start "kubectl port-forward --address 0.0.0.0 svc/backend-service 3015:80" --name bicycle-backend
-                sudo -u ubuntu pm2 save
+                docker stop bicycle-frontend || true
+                docker rm bicycle-frontend || true
+                '''
+            }
+        }
+        stage('start'){
+            steps{
+                sh 'docker run -d -p 4200:4200 --name bicycle-frontend bicycle-frontend'
+            }
+        }
+        stage('push'){
+            steps{
+                sh '''
+                docker login -u $DOCKERHUB_USR -p $DOCKERHUB_PSW
+                docker tag bicycle-frontend $DOCKERHUB_USR/bicycle-frontend:latest
+                docker push $DOCKERHUB_USR/bicycle-frontend:latest
                 '''
             }
         }
